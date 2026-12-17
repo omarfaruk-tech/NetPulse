@@ -1,0 +1,10 @@
+{{ define "netpulse.telegram" -}}
+{{ if eq .Status "firing" }}🔴{{ else }}✅ ঠিক হয়েছে:{{ end }} <b>{{ .CommonLabels.alertname }}</b>{{ if gt (len .Alerts) 1 }} ({{ len .Alerts }}টা){{ end }}
+{{ range .Alerts }}
+• {{ .Annotations.summary }}
+{{- if eq $.Status "firing" }}
+  <i>কারণ:</i> {{ .Annotations.cause }}
+  <i>করণীয়:</i> {{ .Annotations.fix }}
+{{- end }}
+{{ end -}}
+{{- end }}
