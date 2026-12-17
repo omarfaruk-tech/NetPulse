@@ -1,0 +1,10 @@
+.env
+docker-compose.yml
+prometheus/targets/
+prometheus/rules/
+alertmanager/alertmanager.yml
+unpoller/
+mktxp/
+grafana/dashboards/community/*.json
+backups/
+.env.before-restore
