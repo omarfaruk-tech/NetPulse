@@ -1,0 +1,359 @@
+# স্বয়ংক্রিয়ভাবে তৈরি (templates/netpulse-alerts.yml.tmpl থেকে)।
+# ধারণা: user-এর traffic যে পথে যায় তার প্রতিটা অংশ আলাদা মাপা হয়।
+#   VLAN probe → gateway (EFG)  = LAN অংশ
+#   gateway → MikroTik          = EFG পার হওয়ার সময় (IPS, Smart Queue, CPU)
+#   MikroTik → 1.1.1.1          = ISP অংশ
+#   VM (isp-direct) → 1.1.1.1   = EFG ছাড়া ISP কেমন আছে
+# যে অংশ লাল, সমস্যা সেখানে।
+
+groups:
+  # ------------------------------------------------------------------ মাপ (recording)
+  - name: netpulse-probes
+    interval: 15s
+    rules:
+      - record: netpulse:icmp_rtt_seconds
+        expr: probe_icmp_duration_seconds{job="np_icmp",phase="rtt"} and on(job, instance) (probe_success{job="np_icmp"} == 1)
+      - record: netpulse:dns_request_seconds
+        expr: probe_dns_duration_seconds{job="np_dns",phase="request"} and on(job, instance) (probe_success{job="np_dns"} == 1)
+      - record: netpulse:http_seconds
+        expr: probe_duration_seconds{job="np_http"} and on(job, instance) (probe_success{job="np_http"} == 1)
+
+  - name: netpulse-windows
+    interval: 30s
+    rules:
+      - record: netpulse:rtt_ms:avg5m
+        expr: avg_over_time(netpulse:icmp_rtt_seconds[5m]) * 1000
+      - record: netpulse:rtt_ms:max5m
+        expr: max_over_time(netpulse:icmp_rtt_seconds[5m]) * 1000
+      - record: netpulse:jitter_ms:5m
+        expr: stddev_over_time(netpulse:icmp_rtt_seconds[5m]) * 1000
+      - record: netpulse:loss_ratio:5m
+        expr: 1 - avg_over_time(probe_success{job="np_icmp"}[5m])
+      - record: netpulse:dns_ms:avg5m
+        expr: avg_over_time(netpulse:dns_request_seconds[5m]) * 1000
+      - record: netpulse:dns_fail_ratio:5m
+        expr: 1 - avg_over_time(probe_success{job="np_dns"}[5m])
+      - record: netpulse:http_ms:avg10m
+        expr: avg_over_time(netpulse:http_seconds[10m]) * 1000
+      - record: netpulse:http_fail_ratio:10m
+        expr: 1 - avg_over_time(probe_success{job="np_http"}[10m])
+
+  - name: netpulse-segments
+    interval: 30s
+    rules:
+      - record: netpulse:vlan_gateway_ms
+        expr: max by (vlan) (netpulse:rtt_ms:avg5m{hop="gateway"})
+      - record: netpulse:vlan_mikrotik_ms
+        expr: max by (vlan) (netpulse:rtt_ms:avg5m{hop="mikrotik"})
+      - record: netpulse:vlan_internet_ms
+        expr: avg by (vlan) (netpulse:rtt_ms:avg5m{hop="internet"})
+      - record: netpulse:vlan_internet_jitter_ms
+        expr: avg by (vlan) (netpulse:jitter_ms:5m{hop="internet"})
+      - record: netpulse:vlan_internet_loss_ratio
+        expr: avg by (vlan) (netpulse:loss_ratio:5m{hop="internet"})
+      - record: netpulse:vlan_dns_ms
+        expr: avg by (vlan) (netpulse:dns_ms:avg5m)
+      # EFG পার হতে কত ms লাগে (MikroTik পর্যন্ত - gateway পর্যন্ত)
+      - record: netpulse:segment_efg_ms
+        expr: clamp_min(netpulse:vlan_mikrotik_ms - netpulse:vlan_gateway_ms, 0)
+      # MikroTik থেকে internet পর্যন্ত
+      - record: netpulse:segment_isp_ms
+        expr: clamp_min(netpulse:vlan_internet_ms - netpulse:vlan_mikrotik_ms, 0)
+      # অফিসের VLAN থেকে internet, VM থেকে সরাসরি internet-এর তুলনায় কত বেশি
+      - record: netpulse:office_extra_ms
+        expr: netpulse:vlan_internet_ms{vlan!="isp-direct"} - ignoring(vlan) group_left() netpulse:vlan_internet_ms{vlan="isp-direct"}
+
+  - name: netpulse-wifi
+    interval: 60s
+    rules:
+      - record: netpulse:ap_util_ratio
+        expr: max by (name, band) (unpoller_device_radio_channel_utilization_total_ratio)
+      - record: netpulse:ap_interference_ratio
+        expr: >
+          clamp_min(
+            max by (name, band) (unpoller_device_radio_channel_utilization_total_ratio)
+            - max by (name, band) (unpoller_device_radio_channel_utilization_receive_ratio)
+            - max by (name, band) (unpoller_device_radio_channel_utilization_transmit_ratio), 0)
+      - record: netpulse:ap_retry_ratio:15m
+        expr: >
+          sum by (name, band) (increase(unpoller_device_vap_transmit_retries_total[15m]))
+          / clamp_min(sum by (name, band) (increase(unpoller_device_vap_transmit_packets_total[15m])), 1)
+      - record: netpulse:ap_clients
+        expr: sum by (name, band) (unpoller_device_radio_stations)
+      - record: netpulse:ap_poor_signal_clients
+        expr: count by (ap_name) (unpoller_client_radio_signal_db < -72)
+      - record: netpulse:client_roams:1h
+        expr: increase(unpoller_client_roam_count_total[1h])
+      - record: netpulse:efg_cpu_ratio
+        expr: max by (name) (unpoller_device_cpu_utilization_ratio{type=~"udm|uxg|ugw"})
+      - record: netpulse:efg_mem_ratio
+        expr: max by (name) (unpoller_device_memory_utilization_ratio{type=~"udm|uxg|ugw"})
+
+  - name: netpulse-mikrotik
+    interval: 30s
+    rules:
+      # প্রতিটা ISP লাইন আলাদা (name = MikroTik-এর interface)
+      - record: netpulse:wan_rx_mbps
+        expr: sum by (name) (rate(mktxp_interface_rx_byte_total{name=~"@@WAN_REGEX@@"}[5m])) * 8 / 1e6
+      - record: netpulse:wan_tx_mbps
+        expr: sum by (name) (rate(mktxp_interface_tx_byte_total{name=~"@@WAN_REGEX@@"}[5m])) * 8 / 1e6
+      - record: netpulse:wan_limit_mbps
+        expr: @@WAN_LIMIT_EXPR@@
+      - record: netpulse:wan_running
+        expr: max by (name) (mktxp_interface_running{name=~"@@WAN_REGEX@@"})
+      # MikroTik-এর Netwatch (README ধাপ ৩খ): প্রতিটা ISP দিয়ে আলাদা করে internet মাপা
+      - record: netpulse:isp_up
+        expr: max by (name) (mktxp_netwatch_status{name=~"netpulse-.*"})
+      - record: netpulse:isp_loss_percent
+        expr: max by (name) (mktxp_netwatch_icmp_loss_percent{name=~"netpulse-.*"})
+      - record: netpulse:isp_rtt_ms
+        expr: max by (name) (mktxp_netwatch_icmp_rtt_avg_ms{name=~"netpulse-.*"})
+      - record: netpulse:isp_jitter_ms
+        expr: max by (name) (mktxp_netwatch_icmp_rtt_jitter_ms{name=~"netpulse-.*"})
+
+  # ------------------------------------------------------------------ অ্যালার্ট
+  - name: netpulse-alerts
+    rules:
+      # ---------- নিজের যন্ত্রপাতি ----------
+      - alert: NP_CollectorDown
+        expr: up{job=~"unpoller|mktxp"} == 0
+        for: 5m
+        labels: {severity: warning, area: monitor}
+        annotations:
+          summary: "{{ $labels.job }} থেকে ডেটা আসছে না"
+          cause: "unpoller হলে UniFi user/পাসওয়ার্ড বা 192.168.2.1-এ পৌঁছানো; mktxp হলে MikroTik API user বা address restriction।"
+          fix: "VM-এ চালান: docker compose logs --tail 50 {{ $labels.job }}"
+
+      - alert: NP_ProbeDown
+        expr: count by (vlan) (up{job=~"np_.*"} == 0) unless count by (vlan) (up{job=~"np_.*"} == 1)
+        for: 5m
+        labels: {severity: warning, area: monitor}
+        annotations:
+          summary: "{{ $labels.vlan }} VLAN-এর probe কাজ করছে না"
+          cause: "probe container বন্ধ, অথবা trunk port থেকে ঐ VLAN আসছে না।"
+          fix: "docker compose ps; সাথে UniFi switch port-এ VLAN tagged আছে কিনা দেখুন।"
+
+      # ---------- ISP ----------
+      # isp-direct = VM থেকে MikroTik যে লাইনে পাঠায় সেটা দিয়ে (দুই লাইন হলে যেকোনোটা)
+      - alert: NP_ISP_PacketLoss
+        expr: netpulse:vlan_internet_loss_ratio{vlan="isp-direct"} > 0.02
+        for: 5m
+        labels: {severity: critical, area: isp}
+        annotations:
+          summary: "ISP লাইনে packet loss {{ $value | humanizePercentage }}"
+          cause: "VM সরাসরি MikroTik দিয়ে বেরোলেও loss হচ্ছে, তাই সমস্যা অফিসের ভেতরে না, ISP-এর দিকে।"
+          fix: "ISP-কে জানান (Grafana-র 'ISP সরাসরি' graph প্রমাণ হিসেবে দিন)। WAN2 থাকলে traffic সেখানে সরান।"
+
+      - alert: NP_ISP_HighLatency
+        expr: netpulse:vlan_internet_ms{vlan="isp-direct"} > 80
+        for: 10m
+        labels: {severity: warning, area: isp}
+        annotations:
+          summary: "ISP-এ latency বেশি: {{ $value | printf \"%.0f\" }} ms (স্বাভাবিক ~25–40 ms)"
+          cause: "VM থেকে সরাসরি internet-এই দেরি — ISP বা MikroTik-এর WAN ভরা।"
+          fix: "'WAN ব্যবহার' graph দেখুন। লাইন ভরা না হলে ISP-কে জানান।"
+
+      - alert: NP_WAN_Saturated
+        expr: netpulse:wan_rx_mbps > 0.9 * netpulse:wan_limit_mbps
+        for: 10m
+        labels: {severity: warning, area: isp}
+        annotations:
+          summary: "ISP লাইন {{ $labels.name }} প্রায় ভরা: {{ $value | printf \"%.0f\" }} Mbps"
+          cause: "কেউ বা কয়েকজন বড় download/upload চালাচ্ছে; বাকিদের browsing আর call ধীর হবে।"
+          fix: "UniFi → Client Devices → সবচেয়ে বেশি ব্যবহারকারী দেখুন। দরকারে bandwidth limit দিন, বা MikroTik-এ কিছু traffic অন্য লাইনে সরান।"
+
+      - alert: NP_WAN_LinkDown
+        expr: netpulse:wan_running == 0
+        for: 1m
+        labels: {severity: critical, area: isp}
+        annotations:
+          summary: "ISP লাইন {{ $labels.name }}-এর link বন্ধ"
+          cause: "Cable খুলে গেছে, ISP-এর যন্ত্র বন্ধ, বা fiber-এ সমস্যা।"
+          fix: "MikroTik-এর ঐ port-এর light আর ISP-এর ONU/router দেখুন; ঠিক না হলে ISP-কে ফোন করুন।"
+
+      - alert: NP_ISP_Down
+        expr: netpulse:isp_up == 0
+        for: 2m
+        labels: {severity: critical, area: isp}
+        annotations:
+          summary: "{{ $labels.name }}: এই ISP দিয়ে internet যাচ্ছে না"
+          cause: "Link চালু থাকলেও ISP-এর ভেতরে সমস্যা।"
+          fix: "ISP-কে জানান। Failover ঠিকমতো অন্য লাইনে গেছে কিনা দেখুন।"
+
+      - alert: NP_ISP_Line_Loss
+        expr: netpulse:isp_loss_percent > 3
+        for: 5m
+        labels: {severity: warning, area: isp}
+        annotations:
+          summary: "{{ $labels.name }}: packet loss {{ $value | printf \"%.0f\" }}%"
+          cause: "এই ISP-এর লাইনে সমস্যা — call ভাঙবে, পেজ আটকাবে।"
+          fix: "ISP-কে জানান; সমস্যা চলতে থাকলে MikroTik-এ traffic অন্য লাইনে সরান।"
+
+      - alert: NP_ISP_Line_Latency
+        expr: netpulse:isp_rtt_ms{name=~"netpulse-.*-inet"} > 80
+        for: 10m
+        labels: {severity: warning, area: isp}
+        annotations:
+          summary: "{{ $labels.name }}: latency {{ $value | printf \"%.0f\" }} ms (স্বাভাবিক ~25–40 ms)"
+          cause: "এই ISP-এর পথে দেরি, বা লাইন ভরা।"
+          fix: "'ISP লাইন' টেবিলে ব্যবহার দেখুন; ভরা না হলে ISP-কে জানান।"
+
+      # ---------- অফিসের ভেতর ----------
+      - alert: NP_LAN_GatewaySlow
+        expr: netpulse:vlan_gateway_ms > 10
+        for: 5m
+        labels: {severity: warning, area: lan}
+        annotations:
+          summary: "{{ $labels.vlan }}: gateway পর্যন্তই {{ $value | printf \"%.0f\" }} ms (তারে থাকা probe-এ ২ ms-এর নিচে থাকার কথা)"
+          cause: "Switch uplink ভরা, loop, বা EFG নিজে ব্যস্ত।"
+          fix: "EFG CPU আর core switch-এর port graph দেখুন; সম্প্রতি কোনো cable বা switch বদলানো হয়েছে কিনা দেখুন।"
+
+      - alert: NP_LAN_GatewayLoss
+        expr: max by (vlan) (netpulse:loss_ratio:5m{hop="gateway"}) > 0.01
+        for: 5m
+        labels: {severity: warning, area: lan}
+        annotations:
+          summary: "{{ $labels.vlan }}: gateway পর্যন্ত packet loss {{ $value | humanizePercentage }}"
+          cause: "LAN-এ packet হারাচ্ছে — cable, switch port error, বা broadcast storm।"
+          fix: "UniFi → core switch → Ports-এ error/drop দেখুন।"
+
+      - alert: NP_EFG_Delay
+        expr: netpulse:segment_efg_ms > 15
+        for: 10m
+        labels: {severity: warning, area: efg}
+        annotations:
+          summary: "{{ $labels.vlan }}: EFG পার হতে {{ $value | printf \"%.0f\" }} ms লাগছে"
+          cause: "EFG-এর ভেতরে দেরি: Smart Queue limit-এ লাইন ভরা, IPS, বা CPU।"
+          fix: "EFG CPU graph দেখুন। WAN ভরা থাকলে এটা স্বাভাবিক; না হলে Smart Queue limit আর IPS category দেখুন।"
+
+      - alert: NP_Office_Slower_Than_ISP
+        expr: netpulse:office_extra_ms > 30
+        for: 10m
+        labels: {severity: warning, area: efg}
+        annotations:
+          summary: "{{ $labels.vlan }} থেকে internet, সরাসরি ISP-এর চেয়ে {{ $value | printf \"%.0f\" }} ms ধীর"
+          cause: "ISP ঠিক আছে, দেরি অফিসের ভেতরে (EFG বা LAN)।"
+          fix: "'দেরি কোথায়' graph-এ দেখুন LAN না EFG অংশ বড়।"
+
+      - alert: NP_Jitter_CallsAtRisk
+        expr: netpulse:vlan_internet_jitter_ms > 20
+        for: 10m
+        labels: {severity: warning, area: call}
+        annotations:
+          summary: "{{ $labels.vlan }}: jitter {{ $value | printf \"%.0f\" }} ms — Meet/WhatsApp call ভাঙবে"
+          cause: "latency স্থির না; সাধারণত লাইন ভরা থাকলে বা Smart Queue না থাকলে হয়।"
+          fix: "isp-direct-এও jitter থাকলে ISP; না থাকলে Smart Queue আর WAN ব্যবহার দেখুন।"
+
+      # ---------- DNS ----------
+      - alert: NP_DNS_Slow
+        expr: netpulse:dns_ms:avg5m > 150
+        for: 10m
+        labels: {severity: warning, area: dns}
+        annotations:
+          summary: "{{ $labels.vlan }}: DNS {{ $labels.target }} উত্তর দিতে {{ $value | printf \"%.0f\" }} ms নিচ্ছে"
+          cause: "প্রতিটা নতুন সাইট খুলতে এই সময়টা যোগ হয় — 'speedtest ভালো কিন্তু browsing ধীর'।"
+          fix: "UniFi → Settings → Networks → {{ $labels.vlan }} → DHCP DNS থেকে {{ $labels.target }} সরান বা পেছনে দিন।"
+
+      - alert: NP_DNS_Failing
+        expr: netpulse:dns_fail_ratio:5m > 0.2
+        for: 5m
+        labels: {severity: critical, area: dns}
+        annotations:
+          summary: "{{ $labels.vlan }}: DNS {{ $labels.target }} কাজ করছে না ({{ $value | humanizePercentage }} ব্যর্থ)"
+          cause: "DNS server বন্ধ, অথবা firewall rule ঐ VLAN থেকে আটকাচ্ছে।"
+          fix: "DHCP-এর DNS তালিকা থেকে সরান; firewall rule দেখুন।"
+
+      # ---------- সাইট বা app ব্লক ----------
+      - alert: NP_Site_Blocked_In_Office
+        expr: >
+          (netpulse:http_fail_ratio:10m{vlan!="isp-direct"} > 0.5)
+          and on(site) (netpulse:http_fail_ratio:10m{vlan="isp-direct"} < 0.1)
+        for: 10m
+        labels: {severity: warning, area: policy}
+        annotations:
+          summary: "{{ $labels.vlan }} থেকে {{ $labels.site }} খুলছে না, কিন্তু সরাসরি ISP দিয়ে খুলছে"
+          cause: "UniFi-র firewall policy, Content Filter, app block বা IPS এটা আটকাচ্ছে।"
+          fix: "UniFi → Policy Engine / Content Filter / Security → Threats-এ {{ $labels.site }} খুঁজুন।"
+
+      - alert: NP_Site_Slow
+        expr: netpulse:http_ms:avg10m{vlan!="isp-direct"} > 3000
+        for: 15m
+        labels: {severity: info, area: policy}
+        annotations:
+          summary: "{{ $labels.vlan }}: {{ $labels.site }} খুলতে {{ $value | printf \"%.0f\" }} ms লাগছে"
+          cause: "DNS ধীর, লাইন ভরা, বা ঐ সাইটের দিকের পথে সমস্যা।"
+          fix: "একই সময়ে DNS আর isp-direct-এর graph মিলিয়ে দেখুন।"
+
+      # ---------- Wi-Fi ----------
+      - alert: NP_AP_Busy
+        expr: netpulse:ap_util_ratio{band="5"} > 0.75
+        for: 15m
+        labels: {severity: warning, area: wifi}
+        annotations:
+          summary: "{{ $labels.name }}: 5 GHz {{ $value | humanizePercentage }} ব্যস্ত"
+          cause: "এই AP-তে client বেশি, বা কেউ বড় ফাইল নামাচ্ছে।"
+          fix: "এই AP-এর 5 GHz TX power Medium/Low করুন যাতে client পাশের AP-তে যায়; বারবার হলে এই এলাকায় AP যোগ করুন।"
+
+      - alert: NP_AP_Interference
+        expr: netpulse:ap_interference_ratio{band="5"} > 0.30
+        for: 15m
+        labels: {severity: warning, area: wifi}
+        annotations:
+          summary: "{{ $labels.name }}: 5 GHz-এ অন্যদের সংকেত {{ $value | humanizePercentage }}"
+          cause: "পাশের AP একই চ্যানেলে, বা channel width 40/80 MHz।"
+          fix: "UniFi → এই AP → Radios → 5 GHz: 20 MHz আর পাশের AP থেকে আলাদা চ্যানেল দিন।"
+
+      - alert: NP_AP_2G_Overloaded
+        expr: netpulse:ap_util_ratio{band="2.4"} > 0.80
+        for: 15m
+        labels: {severity: warning, area: wifi}
+        annotations:
+          summary: "{{ $labels.name }}: 2.4 GHz {{ $value | humanizePercentage }} ব্যস্ত"
+          cause: "Client-রা 5 GHz-এ না গিয়ে 2.4 GHz-এ আটকে আছে।"
+          fix: "SSID-এ Band Steering চালু কিনা দেখুন; এই AP-এর 5 GHz-এ interference আছে কিনা দেখুন।"
+
+      - alert: NP_AP_HighRetries
+        expr: netpulse:ap_retry_ratio:15m{band="5"} > 0.20 and on(name, band) netpulse:ap_clients > 3
+        for: 15m
+        labels: {severity: warning, area: wifi}
+        annotations:
+          summary: "{{ $labels.name }}: 5 GHz-এ {{ $value | humanizePercentage }} packet আবার পাঠাতে হচ্ছে"
+          cause: "চ্যানেলে টক্কর বা দূরের দুর্বল client।"
+          fix: "চ্যানেল বদলান; Minimum Data Rate 12 Mbps আছে কিনা দেখুন।"
+
+      - alert: NP_AP_PoorCoverage
+        expr: netpulse:ap_poor_signal_clients >= 5
+        for: 15m
+        labels: {severity: info, area: wifi}
+        annotations:
+          summary: "{{ $labels.ap_name }}: {{ $value }}টা client-এর signal -72 dBm-এর নিচে"
+          cause: "এরা AP থেকে দূরে বা দেয়ালের পেছনে।"
+          fix: "'কে slow?' dashboard-এ এদের নাম দেখুন; এই এলাকায় AP সরানো বা যোগ করার কথা ভাবুন।"
+
+      - alert: NP_RoamingStorm
+        expr: count(netpulse:client_roams:1h > 20) >= 3
+        for: 15m
+        labels: {severity: info, area: wifi}
+        annotations:
+          summary: "{{ $value }}টা ডিভাইস ঘণ্টায় ২০ বারের বেশি AP বদলাচ্ছে"
+          cause: "দুই AP-এর সংকেত প্রায় সমান — ping-pong roaming; call-এ কথা কাটবে।"
+          fix: "'কে slow?' dashboard-এ কোন AP-জোড়া দেখুন; সেগুলোর TX power কমান।"
+
+      # ---------- যন্ত্রের CPU ----------
+      - alert: NP_EFG_CPU
+        expr: netpulse:efg_cpu_ratio > 0.85
+        for: 10m
+        labels: {severity: warning, area: efg}
+        annotations:
+          summary: "{{ $labels.name }} CPU {{ $value | humanizePercentage }}"
+          cause: "IPS, Smart Queue বা অনেক connection।"
+          fix: "IPS category কমান বা Smart Queue-এর মান দেখুন।"
+
+      - alert: NP_MikroTik_CPU
+        expr: max by (routerboard_name) (mktxp_system_cpu_load) > 80
+        for: 10m
+        labels: {severity: warning, area: isp}
+        annotations:
+          summary: "{{ $labels.routerboard_name }} CPU {{ $value | printf \"%.0f\" }}%"
+          cause: "MikroTik-এ firewall/queue rule বেশি, বা অস্বাভাবিক traffic।"
+          fix: "MikroTik-এ /tool profile দিয়ে দেখুন কোন কাজ CPU নিচ্ছে।"

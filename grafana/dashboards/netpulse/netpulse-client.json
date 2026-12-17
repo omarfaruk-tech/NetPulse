@@ -1,0 +1,1017 @@
+{
+ "uid": "netpulse-client",
+ "title": "NetPulse — কে slow?",
+ "tags": [
+  "netpulse"
+ ],
+ "timezone": "browser",
+ "schemaVersion": 39,
+ "version": 1,
+ "editable": true,
+ "graphTooltip": 1,
+ "refresh": "30s",
+ "time": {
+  "from": "now-3h",
+  "to": "now"
+ },
+ "templating": {
+  "list": [
+   {
+    "type": "textbox",
+    "name": "q",
+    "label": "খুঁজুন (নাম / IP / MAC)",
+    "query": "",
+    "current": {
+     "text": "",
+     "value": ""
+    },
+    "hide": 0,
+    "options": [
+     {
+      "selected": true,
+      "text": "",
+      "value": ""
+     }
+    ]
+   }
+  ]
+ },
+ "annotations": {
+  "list": [
+   {
+    "builtIn": 1,
+    "datasource": {
+     "type": "grafana",
+     "uid": "-- Grafana --"
+    },
+    "enable": true,
+    "hide": true,
+    "iconColor": "rgba(0, 211, 255, 1)",
+    "name": "Annotations & Alerts",
+    "type": "dashboard"
+   }
+  ]
+ },
+ "links": [
+  {
+   "title": "অন্য NetPulse dashboard",
+   "type": "dashboards",
+   "tags": [
+    "netpulse"
+   ],
+   "asDropdown": false,
+   "includeVars": false,
+   "keepTime": true
+  }
+ ],
+ "panels": [
+  {
+   "type": "text",
+   "title": "",
+   "options": {
+    "mode": "markdown",
+    "content": "**কীভাবে ব্যবহার করবেন:** উপরের **খুঁজুন** বক্সে user-এর নাম, IP বা MAC-এর অংশ লিখুন (যেমন `omar`, `192.168.12.`)। শুধু Wi-Fi ডিভাইস দেখাবে।\n\n| লাল ঘর | মানে | করণীয় |\n|---|---|---|\n| **Signal** -72-এর নিচে | AP থেকে দূরে বা দেয়ালের পেছনে | কাছের AP-তে বসান, বা এই এলাকায় AP বাড়ান |\n| **AP ব্যস্ত** ৭৫%-এর বেশি | যে AP-তে আছে সেটাই ভরা | ঐ AP-এর TX power কমান, যাতে client-রা ছড়িয়ে যায় |\n| **AP বদল** ঘণ্টায় ১০-এর বেশি | দুই AP-এর মাঝে লাফাচ্ছে, call কাটবে | ঐ দুই AP-এর TX power কমান |\n| **Speed** ৫০ Mbps-এর নিচে | দুর্বল link | Signal দেখুন; 2.4 GHz-এ থাকলে 5 GHz-এ আনুন |\n| সব সবুজ, তবু ধীর | সমস্যা Wi-Fi-তে না | 'অফিসের অবস্থা' dashboard-এ ঐ VLAN দেখুন |"
+   },
+   "transparent": true,
+   "id": 1,
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "table",
+   "title": "খুঁজে পাওয়া ডিভাইস",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (mac, name, ip, ap_name, essid, channel, radio) ((unpoller_client_radio_signal_db{name=~\"(?i).*${q}.*\"} or unpoller_client_radio_signal_db{ip=~\".*${q}.*\"} or unpoller_client_radio_signal_db{mac=~\"(?i).*${q}.*\"}))",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "refId": "B",
+     "expr": "max by (mac) (unpoller_client_satisfaction_ratio * 100 and on(mac) (unpoller_client_radio_signal_db{name=~\"(?i).*${q}.*\"} or unpoller_client_radio_signal_db{ip=~\".*${q}.*\"} or unpoller_client_radio_signal_db{mac=~\"(?i).*${q}.*\"}))",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "refId": "C",
+     "expr": "max by (mac) (unpoller_client_radio_transmit_rate_bps / 1e6 and on(mac) (unpoller_client_radio_signal_db{name=~\"(?i).*${q}.*\"} or unpoller_client_radio_signal_db{ip=~\".*${q}.*\"} or unpoller_client_radio_signal_db{mac=~\"(?i).*${q}.*\"}))",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "refId": "D",
+     "expr": "max by (mac) (netpulse:client_roams:1h and on(mac) (unpoller_client_radio_signal_db{name=~\"(?i).*${q}.*\"} or unpoller_client_radio_signal_db{ip=~\".*${q}.*\"} or unpoller_client_radio_signal_db{mac=~\"(?i).*${q}.*\"}))",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "refId": "E",
+     "expr": "max by (mac) (((unpoller_client_radio_signal_db{name=~\"(?i).*${q}.*\"} or unpoller_client_radio_signal_db{ip=~\".*${q}.*\"} or unpoller_client_radio_signal_db{mac=~\"(?i).*${q}.*\"}) * 0) + on(ap_name, radio) group_left() max by (ap_name, radio) (label_replace(unpoller_device_radio_channel_utilization_total_ratio, \"ap_name\", \"$1\", \"name\", \"(.*)\"))) * 100",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true
+      },
+      "renameByName": {
+       "name": "নাম",
+       "ip": "IP",
+       "mac": "MAC",
+       "ap_name": "AP",
+       "essid": "SSID",
+       "channel": "চ্যানেল",
+       "radio": "Band",
+       "Value #A": "Signal (dBm)",
+       "Value #B": "Satisfaction (%)",
+       "Value #C": "Speed (Mbps)",
+       "Value #D": "AP বদল (১ ঘণ্টা)",
+       "Value #E": "AP ব্যস্ত (%)"
+      },
+      "indexByName": {
+       "name": 0,
+       "ip": 1,
+       "ap_name": 2,
+       "essid": 3,
+       "radio": 4,
+       "channel": 5,
+       "Value #A": 6,
+       "Value #E": 7,
+       "Value #C": 8,
+       "Value #D": 9,
+       "Value #B": 10,
+       "mac": 11
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "filterable": true
+     },
+     "noValue": "—"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Signal (dBm)"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "dBm"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "#EAB839",
+           "value": -72
+          },
+          {
+           "color": "green",
+           "value": -67
+          }
+         ]
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "AP ব্যস্ত (%)"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "#EAB839",
+           "value": 60
+          },
+          {
+           "color": "red",
+           "value": 75
+          }
+         ]
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Speed (Mbps)"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "none"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "#EAB839",
+           "value": 50
+          },
+          {
+           "color": "green",
+           "value": 150
+          }
+         ]
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "AP বদল (১ ঘণ্টা)"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "none"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "#EAB839",
+           "value": 5
+          },
+          {
+           "color": "red",
+           "value": 10
+          }
+         ]
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Satisfaction (%)"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "#EAB839",
+           "value": 70
+          },
+          {
+           "color": "green",
+           "value": 85
+          }
+         ]
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Band"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "na": {
+            "text": "5 GHz",
+            "color": "green",
+            "index": 0
+           },
+           "ng": {
+            "text": "2.4 GHz",
+            "color": "#EAB839",
+            "index": 1
+           },
+           "6e": {
+            "text": "6 GHz",
+            "color": "green",
+            "index": 2
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "Signal (dBm)",
+      "desc": false
+     }
+    ]
+   },
+   "id": 2,
+   "gridPos": {
+    "x": 0,
+    "y": 6,
+    "w": 24,
+    "h": 10
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Signal সময়ের সাথে (কোন AP-তে ছিল সহ)",
+   "description": "রঙ বদলানো মানে অন্য AP-তে চলে গেছে। ঘন ঘন রঙ বদলালে ping-pong roaming।",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (name, ap_name) ((unpoller_client_radio_signal_db{name=~\"(?i).*${q}.*\"} or unpoller_client_radio_signal_db{ip=~\".*${q}.*\"} or unpoller_client_radio_signal_db{mac=~\"(?i).*${q}.*\"}))",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "{{name}} @ {{ap_name}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "dBm",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": true,
+      "stacking": {
+       "mode": "none",
+       "group": "A"
+      },
+      "thresholdsStyle": {
+       "mode": "line+area"
+      }
+     },
+     "color": {
+      "mode": "palette-classic"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "#EAB839",
+        "value": -72
+       },
+       {
+        "color": "green",
+        "value": -67
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "calcs": []
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "id": 3,
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 24,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "id": 4,
+   "type": "row",
+   "title": "পুরো অফিস: কারা সবচেয়ে খারাপ অবস্থায়",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 24,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "table",
+   "title": "দুর্বল signal (সবচেয়ে খারাপ ২৫)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "bottomk(25, max by (name, ip, ap_name, radio) (unpoller_client_radio_signal_db))",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true
+      },
+      "renameByName": {
+       "name": "নাম",
+       "ip": "IP",
+       "ap_name": "AP",
+       "radio": "Band",
+       "Value #A": "Signal (dBm)",
+       "Value": "Signal (dBm)"
+      },
+      "indexByName": {
+       "name": 0,
+       "ip": 1,
+       "ap_name": 2,
+       "radio": 3
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "filterable": true
+     },
+     "noValue": "—"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Signal (dBm)"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "dBm"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "#EAB839",
+           "value": -72
+          },
+          {
+           "color": "green",
+           "value": -67
+          }
+         ]
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "Signal (dBm)",
+      "desc": false
+     }
+    ]
+   },
+   "id": 5,
+   "gridPos": {
+    "x": 0,
+    "y": 25,
+    "w": 8,
+    "h": 12
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "table",
+   "title": "সবচেয়ে বেশি AP বদলায় (১ ঘণ্টা)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "topk(25, max by (name, ip, ap_name) (netpulse:client_roams:1h) > 3)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true
+      },
+      "renameByName": {
+       "name": "নাম",
+       "ip": "IP",
+       "ap_name": "এখন যে AP-তে",
+       "Value #A": "AP বদল",
+       "Value": "AP বদল"
+      },
+      "indexByName": {
+       "name": 0,
+       "ip": 1,
+       "ap_name": 2
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "filterable": true
+     },
+     "noValue": "—"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "AP বদল"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "none"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "green",
+           "value": null
+          },
+          {
+           "color": "#EAB839",
+           "value": 5
+          },
+          {
+           "color": "red",
+           "value": 10
+          }
+         ]
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "AP বদল",
+      "desc": true
+     }
+    ]
+   },
+   "id": 6,
+   "gridPos": {
+    "x": 8,
+    "y": 25,
+    "w": 8,
+    "h": 12
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  },
+  {
+   "type": "table",
+   "title": "সবচেয়ে কম satisfaction (২৫)",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "bottomk(25, max by (name, ip, ap_name) (unpoller_client_satisfaction_ratio) * 100)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     },
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true
+      },
+      "renameByName": {
+       "name": "নাম",
+       "ip": "IP",
+       "ap_name": "AP",
+       "Value #A": "Satisfaction (%)",
+       "Value": "Satisfaction (%)"
+      },
+      "indexByName": {
+       "name": 0,
+       "ip": 1,
+       "ap_name": 2
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "filterable": true
+     },
+     "noValue": "—"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Satisfaction (%)"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       },
+       {
+        "id": "thresholds",
+        "value": {
+         "mode": "absolute",
+         "steps": [
+          {
+           "color": "red",
+           "value": null
+          },
+          {
+           "color": "#EAB839",
+           "value": 70
+          },
+          {
+           "color": "green",
+           "value": 85
+          }
+         ]
+        }
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-background",
+         "mode": "basic"
+        }
+       },
+       {
+        "id": "color",
+        "value": {
+         "mode": "thresholds"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm",
+    "footer": {
+     "show": false,
+     "reducer": [
+      "sum"
+     ],
+     "fields": ""
+    },
+    "sortBy": [
+     {
+      "displayName": "Satisfaction (%)",
+      "desc": false
+     }
+    ]
+   },
+   "id": 7,
+   "gridPos": {
+    "x": 16,
+    "y": 25,
+    "w": 8,
+    "h": 12
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   }
+  }
+ ]
+}

@@ -1,0 +1,43 @@
+# স্বয়ংক্রিয়ভাবে তৈরি (templates/up.conf.tmpl থেকে)। .env বদলে setup.sh চালান।
+[poller]
+  debug = false
+  quiet = false
+  plugins = []
+
+[prometheus]
+  disable = false
+  http_listen = "0.0.0.0:9130"
+  report_errors = false
+
+[influxdb]
+  disable = true
+
+[loki]
+  disable = true
+
+[datadog]
+  enable = false
+
+[webserver]
+  enable = false
+
+[unifi]
+  dynamic = false
+
+[unifi.defaults]
+  url = "@@UNIFI_URL@@"
+  user = "@@UNIFI_USER@@"
+  pass = "@@UNIFI_PASS@@"
+  api_key = "@@UNIFI_API_KEY@@"
+  sites = ["all"]
+  save_sites = true
+  hash_pii = false
+  save_ids = false
+  save_events = false
+  save_syslog = false
+  save_alarms = false
+  save_anomalies = false
+  save_dpi = false
+  save_rogue = false
+  save_speedtest = true
+  verify_ssl = false

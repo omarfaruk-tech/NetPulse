@@ -1,0 +1,27 @@
+# স্বয়ংক্রিয়ভাবে তৈরি (templates/alertmanager.yml.tmpl থেকে)। .env বদলে setup.sh চালান।
+templates:
+  - /etc/alertmanager/netpulse.tmpl
+
+route:
+  receiver: @@RECEIVER_NAME@@
+  group_by: [alertname, vlan, name, ap_name]
+  group_wait: 1m
+  group_interval: 10m
+  repeat_interval: 4h
+  routes:
+    # info-স্তরের অ্যালার্ট দিনে একবারের বেশি না
+    - matchers: ['severity="info"']
+      receiver: @@RECEIVER_NAME@@
+      repeat_interval: 24h
+
+inhibit_rules:
+  # ISP নিজেই খারাপ থাকলে, তার ফলে হওয়া jitter/সাইট-ধীর অ্যালার্ট চেপে রাখুন
+  - source_matchers: ['area="isp"', 'severity="critical"']
+    target_matchers: ['area=~"call|policy"']
+  # কোনো VLAN-এর probe বন্ধ থাকলে সেই VLAN-এর বাকি অ্যালার্ট চেপে রাখুন
+  - source_matchers: ['alertname="NP_ProbeDown"']
+    target_matchers: ['area=~"lan|efg|call|dns|policy"']
+    equal: [vlan]
+
+receivers:
+@@RECEIVERS@@
